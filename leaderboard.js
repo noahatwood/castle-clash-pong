@@ -75,7 +75,7 @@
     panel.innerHTML=`
       <b>🌍 ONLINE TOP 10</b>
       <div class="small">Share new results under assigned knight IDs. Names stay here.
-      Each browser has its own IDs. Reset forgets them but public scores remain.</div>
+      Each browser has its own IDs. Your knight can appear after your first shared match, even if you lose. Reset forgets your IDs but public scores remain.</div>
       <label><input type="checkbox"> Share results from this browser</label>
       <button type="button">Show standings</button>
       <div class="small" role="status"></div><div class="standings"></div>`;
@@ -125,7 +125,8 @@
           loser:mode===1 ? (loser===playerSeat?token(labels[loser]):null)
                          : (same?null:token(labels[loser]))
         });
-        status.textContent=players.map(p=>labels[p.won?winner:loser]+' → '+p.name).join(' · ');
+        const knights=players.map(p=>labels[p.won?winner:loser]+' → '+p.name).join(' · ');
+        status.textContent='Result shared online. '+knights;
         refresh();
       }catch{
         status.textContent='Saved locally. Could not confirm the online result.';
