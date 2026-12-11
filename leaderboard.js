@@ -65,9 +65,7 @@
     render();
     submitOnline?.(labels,winner,mode,playerSeat);
   }
-  // Only public Supabase browser settings belong here.
-  const projectUrl='';
-  const publishableKey='';
+  const {projectUrl,publishableKey=''}=window.castleSupabase||{};
   let submitOnline;
   function setupOnline(){
     const local=document.getElementById('localLeaderboardRows');
@@ -76,7 +74,7 @@
     panel.className='panel';
     panel.innerHTML=`
       <b>🌍 ONLINE TOP 10</b>
-      <div class="small">Share new results under random knight IDs. Names stay here.
+      <div class="small">Share new results under assigned knight IDs. Names stay here.
       Each browser has its own IDs. Reset forgets them but public scores remain.</div>
       <label><input type="checkbox"> Share results from this browser</label>
       <button type="button">Show standings</button>
