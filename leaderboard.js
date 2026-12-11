@@ -1,8 +1,3 @@
-/**
- * Castle Clash Pong local leaderboard.
- * Stores only player-entered display names and match results in this browser.
- * No account, network connection, or cross-device synchronization is used.
- */
 (function(){
   'use strict';
   const KEY='castleLeaderboardV1';
@@ -21,8 +16,11 @@
   function render(){
     const host=document.getElementById('localLeaderboardRows');
     if(!host)return;
-    host.replaceChildren();
     const rows=read().filter(row=>row.wins>0).slice(0,LIMIT);
+    draw(host,rows);
+  }
+  function draw(host,rows){
+    host.replaceChildren();
     if(!rows.length){const empty=document.createElement('p');empty.className='small';empty.textContent='No victories yet. Win a match to appear here!';host.appendChild(empty);return;}
     const table=document.createElement('table');
     table.style.cssText='width:100%;border-collapse:collapse;text-align:left';
@@ -65,7 +63,79 @@
       return;
     }
     render();
+    submitOnline?.(labels,winner,mode,playerSeat);
   }
+  // Only public Supabase browser settings belong here.
+  const projectUrl='';
+  const publishableKey='';
+  let submitOnline;
+  function setupOnline(){
+    const local=document.getElementById('localLeaderboardRows');
+    if(!local || !projectUrl || !publishableKey.startsWith('sb_publishable_'))return;
+    const panel=document.createElement('section');
+    panel.className='panel';
+    panel.innerHTML=`
+      <b>🌍 ONLINE TOP 10</b>
+      <div class="small">Share new results under random knight IDs. Names stay here.
+      Each browser has its own IDs. Reset forgets them but public scores remain.</div>
+      <label><input type="checkbox"> Share results from this browser</label>
+      <button type="button">Show standings</button>
+      <div class="small" role="status"></div><div class="standings"></div>`;
+    local.parentElement.after(panel);
+    const share=panel.querySelector('input'),button=panel.querySelector('button');
+    const status=panel.querySelector('[role=status]'),board=panel.querySelector('.standings');
+    const preference='castleShareResults';
+    share.checked=localStorage.getItem(preference)==='yes';
+    async function rpc(method,body){
+      const response=await fetch(projectUrl+'/rest/v1/rpc/'+method,{
+        method:'POST',headers:{apikey:publishableKey,'Content-Type':'application/json'},
+        body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
+      });
+      if(!response.ok)throw Error('Request failed');
+      return response.json();
+    }
+    let revision=0;
+    async function refresh(){
+      const current=++revision;
+      button.textContent='Refresh standings';
+      try{
+        const rows=await rpc('castle_top',{});
+        if(current===revision)draw(board,rows);
+      }catch{
+        if(current===revision)board.textContent='Standings unavailable. Try refreshing later.';
+      }
+    }
+    button.onclick=refresh;
+    share.onchange=()=>{
+      localStorage.setItem(preference,share.checked?'yes':'no');
+      status.textContent=share.checked?'Future matches will be shared.':'Sharing off.';
+      if(share.checked)refresh();
+    };
+    function token(label){
+      const key='castleKnight:'+label.toLowerCase();
+      const id=localStorage.getItem(key)||crypto.randomUUID();
+      localStorage.setItem(key,id);
+      return id;
+    }
+    submitOnline=async(labels,winner,mode,playerSeat)=>{
+      if(localStorage.getItem(preference)!=='yes')return;
+      try{
+        const loser=1-winner;
+        const same=labels[winner].toLowerCase()===labels[loser].toLowerCase();
+        const players=await rpc('castle_result',{
+          winner:mode===1 && winner!==playerSeat?null:token(labels[winner]),
+          loser:mode===1 ? (loser===playerSeat?token(labels[loser]):null)
+                         : (same?null:token(labels[loser]))
+        });
+        status.textContent=players.map(p=>labels[p.won?winner:loser]+' → '+p.name).join(' · ');
+        refresh();
+      }catch{
+        status.textContent='Saved locally. Could not confirm the online result.';
+      }
+    };
+    if(share.checked)refresh();
+  }
+  document.addEventListener('DOMContentLoaded',setupOnline);
   window.castleLeaderboard={recordMatch,render};
   document.addEventListener('DOMContentLoaded',render);
 })();
