@@ -29,7 +29,12 @@
     head.appendChild(tr);table.appendChild(head);
     const body=document.createElement('tbody');
     rows.forEach((entry,index)=>{const row=document.createElement('tr');
-      [String(index+1),entry.name,String(entry.wins),String(entry.losses)].forEach(value=>{const td=document.createElement('td');td.textContent=value;td.style.cssText='padding:6px;border-top:1px solid #67748a;overflow-wrap:anywhere';row.appendChild(td);});
+      [String(index+1),entry.name,String(entry.wins),String(entry.losses)].forEach(value=>{const td=document.createElement('td');td.textContent=value;
+        if(row.cells.length===1 && entry.nameplate){
+          const art=window.castleNameplates?.image(entry.nameplate);
+          if(art)td.prepend(art);
+        }
+        td.style.cssText='padding:6px;border-top:1px solid #67748a;overflow-wrap:anywhere';row.appendChild(td);});
       body.appendChild(row);
     });table.appendChild(body);host.appendChild(table);
   }
@@ -74,22 +79,51 @@
     panel.className='panel';
     panel.innerHTML=`
       <b>🌍 ONLINE TOP 10</b>
-      <div class="small">Share new results under assigned knight IDs. Names stay here.
+      <div class="small">Share new results under a knight number or a public nickname. In-game names stay on this device.
       Each browser has its own IDs. Your knight can appear after your first shared match, even if you lose. Reset forgets your IDs but public scores remain.</div>
       <label><input type="checkbox"> Share results from this browser</label>
       <button type="button">Show standings</button>
-      <div class="small" role="status"></div><div class="standings"></div>`;
+      <div class="small" role="status"></div><div class="standings"></div>
+      <form class="online-profile">
+        <div class="small">Share a match first, then personalize the Blue player's entry. Pick a game nickname and skip real names.</div>
+        <label>Public nickname <input name="nickname" maxlength="14" placeholder="Use my knight number"></label>
+        <button type="submit">Save public profile</button>
+        <div class="small">Public preview <output></output></div>
+        <div class="small" role="status"></div>
+      </form>`;
     local.parentElement.after(panel);
     const share=panel.querySelector('input'),button=panel.querySelector('button');
     const status=panel.querySelector('[role=status]'),board=panel.querySelector('.standings');
     const preference='castleShareResults';
     share.checked=localStorage.getItem(preference)==='yes';
+    const form=panel.querySelector('.online-profile');
+    const blue=document.getElementById('n1');
+    const nickname=form.elements.nickname;
+    const preview=form.querySelector('output');
+    const profileStatus=form.querySelector('[role=status]');
+    const profileKey=label=>'castlePublicNickname:'+label.toLowerCase();
+    const tokenKey=label=>'castleKnight:'+label.toLowerCase();
+    function previewName(){
+      preview.textContent=nickname.value.trim()||'Your knight number';
+    }
+    function loadNickname(){
+      nickname.value=localStorage.getItem(profileKey(cleanName(blue.value)))||'';
+      previewName();
+      profileStatus.textContent='';
+    }
+    nickname.addEventListener('input',previewName);
+    blue.addEventListener('input',loadNickname);
+    form.hidden=!share.checked;
+    loadNickname();
     async function rpc(method,body){
       const response=await fetch(projectUrl+'/rest/v1/rpc/'+method,{
         method:'POST',headers:{apikey:publishableKey,'Content-Type':'application/json'},
         body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
       });
-      if(!response.ok)throw Error('Request failed');
+      if(!response.ok){
+        if(method==='castle_top_profiles' && response.status===404)return rpc('castle_top',body);
+        throw Error('Request failed');
+      }
       return response.json();
     }
     let revision=0;
@@ -97,7 +131,7 @@
       const current=++revision;
       button.textContent='Refresh standings';
       try{
-        const rows=await rpc('castle_top',{});
+        const rows=await rpc('castle_top_profiles',{});
         if(current===revision)draw(board,rows);
       }catch{
         if(current===revision)board.textContent='Standings unavailable. Try refreshing later.';
@@ -107,18 +141,52 @@
     share.onchange=()=>{
       localStorage.setItem(preference,share.checked?'yes':'no');
       status.textContent=share.checked?'Future matches will be shared.':'Sharing off.';
+      form.hidden=!share.checked;
       if(share.checked)refresh();
     };
     function token(label){
-      const key='castleKnight:'+label.toLowerCase();
+      const key=tokenKey(label);
       const id=localStorage.getItem(key)||crypto.randomUUID();
       localStorage.setItem(key,id);
       return id;
     }
+    function equippedPlate(){
+      return window.castleNameplates?.equipped()||'';
+    }
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(!share.checked)return;
+      const label=cleanName(blue.value);
+      const playerToken=localStorage.getItem(tokenKey(label));
+      const publicName=nickname.value.trim();
+      if(!playerToken){
+        profileStatus.textContent='Share a match as this Blue player first.';
+        return;
+      }
+      const save=form.querySelector('button');
+      save.disabled=true;
+      try{
+        const updated=await rpc('castle_update_profile',{
+          player_token:playerToken,nickname:publicName,plate:equippedPlate()
+        });
+        if(!updated){
+          profileStatus.textContent='Share a match as this Blue player first.';
+          return;
+        }
+        localStorage.setItem(profileKey(label),publicName);
+        profileStatus.textContent='Public profile saved.';
+        refresh();
+      }catch{
+        profileStatus.textContent='Could not save your public profile. Try again.';
+      }finally{
+        save.disabled=false;
+      }
+    };
     submitOnline=async(labels,winner,mode,playerSeat)=>{
       if(localStorage.getItem(preference)!=='yes')return;
       try{
         const loser=1-winner;
+        const plate=equippedPlate();
         const same=labels[winner].toLowerCase()===labels[loser].toLowerCase();
         const players=await rpc('castle_result',{
           winner:mode===1 && winner!==playerSeat?null:token(labels[winner]),
@@ -127,6 +195,11 @@
         });
         const knights=players.map(p=>labels[p.won?winner:loser]+' → '+p.name).join(' · ');
         status.textContent='Result shared online. '+knights;
+        try{
+          await rpc('castle_update_profile',{player_token:token(labels[playerSeat]),nickname:null,plate});
+        }catch{
+          status.textContent+=' Could not update the nameplate.';
+        }
         refresh();
       }catch{
         status.textContent='Saved locally. Could not confirm the online result.';
