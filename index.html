@@ -136,6 +136,12 @@ input{background:#fff9e9;width:150px}canvas{width:100%;height:auto;border:4px so
 <div class="help" id="controls">Blue: W/S · Red: O/K · First to 7 wins. Only 1-player wins earn coins.</div>
 <div id="status"></div>
 </div>
+<section class="panel" aria-label="Local leaderboard">
+ <b>🏆 CASTLE LEADERBOARD</b>
+ <div class="small">Top 10 on this browser only · Use a nickname. Ties favor fewer losses.</div>
+ <div id="localLeaderboardRows" aria-live="polite"></div>
+</section>
+<script src="leaderboard.js"></script>
 <script>
 (()=>{
 
@@ -335,7 +341,9 @@ function update(){
 }
 function award(i){
  if(paused)return;paused=true;scores[i]++;$(`s${i}`).textContent=names[i].toUpperCase()+' '+scores[i];message=names[i]+' SCORES!';messageUntil=performance.now()+1000;burst(ball.x,ball.y);
- if(scores[i]>=7){started=false;let reward=({easy:8,medium:10,hard:12,expert:15}[difficulty]||10);if(count===1&&i===playerSeat&&powerupState.mushroom)reward+=1;if(count===1&&i===playerSeat){if(powerupState.potion>0){reward+=5;powerupState.potion--;}if(powerupState.grapes>0){reward+=1;powerupState.grapes--; }window.castleMushroomBonus=false;}message=names[i]+(count===1?' WINS! +'+reward+' COINS ('+difficulty.toUpperCase()+')':' WINS!');if(!winnerPaid&&count===1){coins+=reward;winnerPaid=true;localStorage.setItem('castlePowerups',JSON.stringify(powerupState));save();}}
+ if(scores[i]>=7){started=false;
+  window.castleLeaderboard?.recordMatch(names, i, count, playerSeat);
+  let reward=({easy:8,medium:10,hard:12,expert:15}[difficulty]||10);if(count===1&&i===playerSeat&&powerupState.mushroom)reward+=1;if(count===1&&i===playerSeat){if(powerupState.potion>0){reward+=5;powerupState.potion--;}if(powerupState.grapes>0){reward+=1;powerupState.grapes--; }window.castleMushroomBonus=false;}message=names[i]+(count===1?' WINS! +'+reward+' COINS ('+difficulty.toUpperCase()+')':' WINS!');if(!winnerPaid&&count===1){coins+=reward;winnerPaid=true;localStorage.setItem('castlePowerups',JSON.stringify(powerupState));save();}}
  setTimeout(()=>{if(scores[i]>=7)return;resetBall();paused=false;},1050);
 }
 function drawCannons(){
@@ -444,7 +452,7 @@ $('start').onclick=()=>{
   if(count===1&&powerupState.instant>0){instantWin=true;powerupState.instant--;}
  localStorage.setItem('castlePowerups',JSON.stringify(powerupState));
  winnerPaid=false;paused=false;started=true;coinBalls=[];coinBallPowerActive=(count===1&&powerupState.chest>0);if(coinBallPowerActive){powerupState.chest--;nextCoinBallAt=performance.now()+60000;}else nextCoinBallAt=0;localStorage.setItem('castlePowerups',JSON.stringify(powerupState));resetBall();$('scoreHud').style.display='flex';$('menu').style.display='none';
- if(instantWin){scores[0]=7;started=false;coins+=10;winnerPaid=true;save();}
+ if(instantWin){scores[0]=7;started=false;window.castleLeaderboard?.recordMatch(names, 0, count, playerSeat);coins+=10;winnerPaid=true;save();}
  if(count===1&&scores[0]>=7){started=false;$('s0').textContent=names[0].toUpperCase()+' 7';$('s1').textContent=names[1].toUpperCase()+' 0';message='BLUE KNIGHT WINS! +10 COINS';}
 };
 $('quit').onclick=()=>{started=false;paused=false;$('menu').style.display='block';$('scoreHud').style.display='none';message='';coinBalls=[];coinBallPowerActive=false;};
@@ -587,7 +595,7 @@ $('closeShop').onclick=()=>{$('shop').style.display='none';canvas.style.display=
 window.addEventListener('keydown',e=>{if(e.target&&['INPUT','SELECT'].includes(e.target.tagName))return;keys[e.code]=true;if(['KeyW','KeyS','KeyO','KeyK','KeyA','KeyD','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();});
 window.addEventListener('keyup',e=>keys[e.code]=false);window.addEventListener('blur',()=>keys={});
 $('resetAll').onclick=()=>{
- if(!confirm('Start Castle Clash Pong over from the beginning? This erases ALL coins, purchases, unlocks, and saved progress.'))return;
+ if(!confirm('Start Castle Clash Pong over from the beginning? This erases ALL coins, purchases, unlocks, leaderboard records, and saved progress.'))return;
  Object.keys(localStorage).filter(k=>k.startsWith('castle')).forEach(k=>localStorage.removeItem(k));
  location.reload();
 };
