@@ -6,7 +6,7 @@ Serve index.html, leaderboard.js and supabase-config.js together over HTTPS or l
 
 Choose Show standings to read the online top ten. Check Share results to submit future games from that browser. Both humans count in a two-player game. Solo games count the human only, including Victory Drumstick wins. A shared nickname earns one win without a loss. Local results survive network failures. Failed uploads are not retried.
 
-Each local nickname gets a random private browser token. The database stores its hash and assigns a public knight number. The game displays the nickname next to that number locally after submission. Names never go to Supabase. The same nickname on another device gets a separate record. RESET EVERYTHING clears local scores, tokens and consent. Public totals remain. There is no account recovery.
+Each local nickname gets a random private browser token. The database stores its hash and assigns a public knight number. After sharing a match, the Blue player can explicitly save or clear a separate public nickname. The game keeps in-game nicknames on the device and sends only the chosen public nickname and the equipped nameplate's catalog ID. The other seat keeps its existing profile. The same nickname on another device gets a separate record. RESET EVERYTHING clears local scores, tokens and consent. Public totals remain. There is no account recovery.
 
 Shared results are self-reported. The database denies direct table access, increments totals itself and limits each token to one update per five seconds. A player can still invent results or generate new tokens. Use for casual play only. Monitor usage before wider release.
 

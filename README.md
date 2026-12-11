@@ -25,4 +25,4 @@ Want to compare scores with friends on other computers? Scroll down to **Online 
 
 To join in, check **Share results from this browser** before you play. After the match, look for your knight number next to your nickname. Click **Refresh standings** to see who’s in the top 10.
 
-Only your knight number and scores show up online. Your nickname stays on your device. Use the same browser and nickname to keep building your record!
+Your in-game nickname stays on your device. After sharing a match as Blue, you can save a **Public nickname** for the online board. Pick a game name and skip real names. Clear it to switch back to your knight number. Your equipped nameplate appears with your Blue player's score. Use the same browser and nickname to keep building your record!
