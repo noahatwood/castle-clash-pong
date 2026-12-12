@@ -85,7 +85,8 @@
       <button type="button">Show standings</button>
       <div class="small" role="status"></div><div class="standings"></div>
       <form class="online-profile">
-        <div class="small">Share a match first, then personalize the Blue player's entry. Pick a game nickname and skip real names.</div>
+        <div class="small">Choose a player you’ve already shared a match as. Pick a game nickname and skip real names.</div>
+        <label>Player to update <select name="player"></select></label>
         <label>Public nickname <input name="nickname" maxlength="14" placeholder="Use my knight number"></label>
         <button type="submit">Save public profile</button>
         <div class="small">Public preview <output></output></div>
@@ -98,7 +99,10 @@
     share.checked=localStorage.getItem(preference)==='yes';
     const form=panel.querySelector('.online-profile');
     const blue=document.getElementById('n1');
+    const player=form.elements.player;
     const nickname=form.elements.nickname;
+    const save=form.querySelector('button');
+    const lastPlayerKey='castleLastSharedBlue';
     const preview=form.querySelector('output');
     const profileStatus=form.querySelector('[role=status]');
     const profileKey=label=>'castlePublicNickname:'+label.toLowerCase();
@@ -107,14 +111,30 @@
       preview.textContent=nickname.value.trim()||'Your knight number';
     }
     function loadNickname(){
-      nickname.value=localStorage.getItem(profileKey(cleanName(blue.value)))||'';
+      nickname.value=player.value?localStorage.getItem(profileKey(player.value))||'':'';
       previewName();
-      profileStatus.textContent='';
+      nickname.disabled=!player.value;
+      save.disabled=!player.value;
+      profileStatus.textContent=player.value?'':'Finish a match with sharing on to create a public profile.';
+    }
+    function loadPlayers(preferred,keepInput=false){
+      const previous=player.value;
+      const localNames=new Map(read().map(row=>[row.name.toLowerCase(),row.name]));
+      const prefix=tokenKey('');
+      const keys=Object.keys(localStorage).filter(key=>key.startsWith(prefix))
+        .map(key=>key.slice(prefix.length)).filter(Boolean).sort();
+      player.replaceChildren(new Option(keys.length?'Choose a saved player':'No shared players yet',''));
+      for(const key of keys)player.add(new Option(localNames.get(key)||key,key));
+      player.value=[preferred,previous,localStorage.getItem(lastPlayerKey),cleanName(blue.value).toLowerCase(),
+        keys.length===1?keys[0]:null].find(key=>keys.includes(key))||'';
+      player.disabled=!keys.length;
+      if(!keepInput || previous!==player.value)loadNickname();
+      if(keys.length && !player.value)profileStatus.textContent='Choose the player whose profile you want to save.';
     }
     nickname.addEventListener('input',previewName);
-    blue.addEventListener('input',loadNickname);
+    player.addEventListener('change',loadNickname);
     form.hidden=!share.checked;
-    loadNickname();
+    loadPlayers();
     async function rpc(method,body){
       const response=await fetch(projectUrl+'/rest/v1/rpc/'+method,{
         method:'POST',headers:{apikey:publishableKey,'Content-Type':'application/json'},
@@ -142,7 +162,10 @@
       localStorage.setItem(preference,share.checked?'yes':'no');
       status.textContent=share.checked?'Future matches will be shared.':'Sharing off.';
       form.hidden=!share.checked;
-      if(share.checked)refresh();
+      if(share.checked){
+        loadPlayers();
+        refresh();
+      }
     };
     function token(label){
       const key=tokenKey(label);
@@ -156,15 +179,18 @@
     form.onsubmit=async event=>{
       event.preventDefault();
       if(!share.checked)return;
-      const label=cleanName(blue.value);
+      const label=player.value;
       const playerToken=localStorage.getItem(tokenKey(label));
       const publicName=nickname.value.trim();
       if(!playerToken){
-        profileStatus.textContent='Share a match as this Blue player first.';
+        profileStatus.textContent='Finish a shared match as this player before saving their profile.';
         return;
       }
-      const save=form.querySelector('button');
+      form.setAttribute('aria-busy','true');
+      player.disabled=true;
+      nickname.disabled=true;
       save.disabled=true;
+      profileStatus.textContent='Saving public profile…';
       try{
         const updated=await rpc('castle_update_profile',{
           player_token:playerToken,nickname:publicName,plate:equippedPlate()
@@ -174,11 +200,15 @@
           return;
         }
         localStorage.setItem(profileKey(label),publicName);
+        profileStatus.textContent='Public profile saved. Refreshing standings…';
+        await refresh();
         profileStatus.textContent='Public profile saved.';
-        refresh();
       }catch{
         profileStatus.textContent='Could not save your public profile. Try again.';
       }finally{
+        form.removeAttribute('aria-busy');
+        player.disabled=false;
+        nickname.disabled=false;
         save.disabled=false;
       }
     };
@@ -195,6 +225,9 @@
         });
         const knights=players.map(p=>labels[p.won?winner:loser]+' → '+p.name).join(' · ');
         status.textContent='Result shared online. '+knights;
+        const blueKey=labels[playerSeat].toLowerCase();
+        localStorage.setItem(lastPlayerKey,blueKey);
+        if(!form.hasAttribute('aria-busy'))loadPlayers(player.value||blueKey,true);
         try{
           await rpc('castle_update_profile',{player_token:token(labels[playerSeat]),nickname:null,plate});
         }catch{
