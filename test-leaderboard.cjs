@@ -14,6 +14,10 @@ const fs=require('node:fs');
     await page.route('http://game.test/**',route=>{
       if(route.request().url().endsWith('supabase-config.js'))return route.fulfill({body:'',contentType:'application/javascript'});
       if(route.request().url().endsWith('leaderboard.js'))return route.fulfill({path:'leaderboard.js',contentType:'application/javascript'});
+      const pathname=new URL(route.request().url()).pathname;
+      if(pathname.startsWith('/assets/art/') || /^\/online-(lobby|match)[.]js$/.test(pathname)){
+        return route.fulfill({path:pathname.slice(1)});
+      }
       return route.fulfill({body:html,contentType:'text/html; charset=utf-8'});
     });
     await page.goto('http://game.test/');

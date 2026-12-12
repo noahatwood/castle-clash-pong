@@ -26,6 +26,9 @@ const assert=require('node:assert/strict');
         if(path==='/')return route.fulfill({path:'index.html',contentType:'text/html; charset=utf-8'});
         if(path==='/supabase-config.js')return route.fulfill({body:config,contentType:'application/javascript'});
         if(path==='/leaderboard.js')return route.fulfill({path:'leaderboard.js',contentType:'application/javascript'});
+        if(path.startsWith('/assets/art/') || /^\/online-(lobby|match)[.]js$/.test(path)){
+          return route.fulfill({path:path.slice(1)});
+        }
         if(!path.startsWith('/rest/v1/rpc/'))return route.abort();
         requests.push(req.postData());
         assert.equal(req.headers().apikey,'sb_publishable_test');
