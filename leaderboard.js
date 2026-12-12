@@ -19,24 +19,47 @@
     const rows=read().filter(row=>row.wins>0).slice(0,LIMIT);
     draw(host,rows);
   }
-  function draw(host,rows){
+  function draw(host,rows,{online=false}={}){
     host.replaceChildren();
-    if(!rows.length){const empty=document.createElement('p');empty.className='small';empty.textContent='No victories yet. Win a match to appear here!';host.appendChild(empty);return;}
+    if(!rows.length){
+      const empty=document.createElement('p');
+      empty.className='small';
+      empty.textContent=online?'No shared matches yet.':'No victories yet. Win a match to appear here!';
+      host.appendChild(empty);
+      return;
+    }
     const table=document.createElement('table');
     table.style.cssText='width:100%;border-collapse:collapse;text-align:left';
-    const head=document.createElement('thead'),tr=document.createElement('tr');
-    ['Rank','Player','Wins','Losses'].forEach(label=>{const th=document.createElement('th');th.textContent=label;th.style.padding='6px';tr.appendChild(th);});
-    head.appendChild(tr);table.appendChild(head);
-    const body=document.createElement('tbody');
-    rows.forEach((entry,index)=>{const row=document.createElement('tr');
-      [String(index+1),entry.name,String(entry.wins),String(entry.losses)].forEach(value=>{const td=document.createElement('td');td.textContent=value;
-        if(row.cells.length===1 && entry.nameplate){
-          const art=window.castleNameplates?.image(entry.nameplate);
-          if(art)td.prepend(art);
-        }
-        td.style.cssText='padding:6px;border-top:1px solid #67748a;overflow-wrap:anywhere';row.appendChild(td);});
-      body.appendChild(row);
-    });table.appendChild(body);host.appendChild(table);
+    const header=table.createTHead().insertRow();
+    const labels=online?['Rank','Nameplate','Player','Wins','Losses']:['Rank','Player','Wins','Losses'];
+    for(const label of labels){
+      const th=document.createElement('th');
+      th.scope='col';
+      th.textContent=label;
+      th.style.padding='6px';
+      header.appendChild(th);
+    }
+
+    const body=table.createTBody();
+    function addCell(row,value=''){
+      const cell=row.insertCell();
+      cell.textContent=value;
+      cell.style.cssText='padding:6px;border-top:1px solid #67748a;overflow-wrap:anywhere';
+      return cell;
+    }
+    rows.forEach((entry,index)=>{
+      const row=body.insertRow();
+      addCell(row,String(index+1));
+      if(online){
+        const plate=addCell(row);
+        const image=window.castleNameplates?.image(entry.nameplate);
+        if(image)plate.appendChild(image);
+      }
+      addCell(row,entry.name);
+      addCell(row,String(entry.wins));
+      addCell(row,String(entry.losses));
+    });
+    host.appendChild(table);
   }
   function recordMatch(names, winner, mode, playerSeat){
     if(mode!==1 && mode!==2)return;
@@ -152,7 +175,7 @@
       button.textContent='Refresh standings';
       try{
         const rows=await rpc('castle_top_profiles',{});
-        if(current===revision)draw(board,rows);
+        if(current===revision)draw(board,rows,{online:true});
       }catch{
         if(current===revision)board.textContent='Standings unavailable. Try refreshing later.';
       }
