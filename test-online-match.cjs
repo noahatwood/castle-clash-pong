@@ -6,7 +6,7 @@ const {chromium}=require('playwright');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
  try{
-  let host,guest,pending=false,approved=false;
+  let host,guest,pending=false,approved=false,hostCreated=false;
   const room='8c4d3c26-8517-4b2e-a22c-03698a0a9a22';
   const invite='87f2f00e-273c-433a-8727-826ba85a3478';
   const pendingId='a35b08d0-fd55-4cc6-b6f7-e5cc01d5a40e';
@@ -35,7 +35,8 @@ const {chromium}=require('playwright');
   async function open(role){
    const page=await browser.newPage({hasTouch:true,isMobile:true,viewport:{width:390,height:700}});
    await page.exposeFunction('testRpc',async(method)=>{
-    if(method==='castle_room_create'){assert.equal(role,'host');return [{room_id:room,invite}];}
+    if(method==='castle_room_create'){assert.equal(role,'host');assert(!hostCreated);hostCreated=true;return [{room_id:room,invite}];}
+    if(method==='castle_room_current')return (role==='host'?hostCreated:pending)?room:null;
     if(method==='castle_room_join'){pending=true;return room;}
     if(method==='castle_room_approve'){assert.equal(role,'host');approved=true;return true;}
     if(method==='castle_room_leave'){approved=pending=false;return true;}
@@ -89,8 +90,21 @@ const {chromium}=require('playwright');
   assert.equal(new URL(guest.url()).hash,'');
   await host.getByRole('button',{name:'Play online'}).click();
   await host.getByRole('button',{name:'Create room'}).click();
-  await host.getByLabel('Invite link to share').waitFor();
+  const share=host.getByLabel('Invite link to share');
+  await share.waitFor();
+  const originalInvite=await share.inputValue();
+  await host.reload();
+  await host.locator('#skipIntro').click();
+  await host.locator('#introMovie').waitFor({state:'hidden'});
+  await share.waitFor();
+  assert.equal(await share.inputValue(),originalInvite);
+  await host.getByRole('button',{name:'Leave room'}).waitFor();
   await guest.getByRole('button',{name:'Ask to join'}).click();
+  await guest.getByText('Waiting for your friend to approve you.').waitFor();
+  await guest.reload();
+  await guest.locator('#skipIntro').click();
+  await guest.locator('#introMovie').waitFor({state:'hidden'});
+  await guest.getByText('Waiting for your friend to approve you.').waitFor();
   await host.getByRole('button',{name:'Approve friend'}).click();
   await host.getByRole('button',{name:'Start match'}).waitFor();
   await host.waitForFunction(()=>document.querySelector('[data-match-ball]').options.length===2);

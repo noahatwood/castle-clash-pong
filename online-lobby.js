@@ -17,6 +17,8 @@
  const menu=document.getElementById('menu');
  const shop=document.getElementById('shopBtn');
  const quit=document.getElementById('quit');
+ const inviteCacheKey='castleWaitingRoomInvite';
+ const recoveryKey='castleRecoverWaitingRoom';
  function displayLobby(){
   panel.hidden=false;
   menu.style.display='none';
@@ -28,12 +30,13 @@
   const text=value.trim().split('#invite=').at(-1);
   return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(text)?text:'';
  };
- if(location.hash.startsWith('#invite=')){
+ const openedFromInvite=location.hash.startsWith('#invite=');
+ if(openedFromInvite){
   inviteInput.value=inviteFrom(location.hash);
   history.replaceState(history.state,'',location.pathname+location.search);
   displayLobby();
  }
- async function connect(){
+ async function connect(allowSignIn=true){
   if(!client){
    const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
    client=createClient(config.projectUrl,config.publishableKey,{auth:{detectSessionInUrl:false,storageKey:'castle-online-auth'}});
@@ -41,6 +44,7 @@
   const session=await client.auth.getSession();
   if(session.error)throw session.error;
   if(!session.data.session){
+   if(!allowSignIn)return null;
    const captchaToken=panel.querySelector('[name="cf-turnstile-response"]')?.value;
    if(config.onlineCaptchaSiteKey && !captchaToken)throw Error('Complete the check first.');
    const {error}=await client.auth.signInAnonymously({options:{captchaToken}});
@@ -55,10 +59,34 @@
   if(error)throw error;
   return data;
  }
+ function cacheInvite(id,url){
+  try{sessionStorage.setItem(inviteCacheKey,JSON.stringify({id,url}));}catch{}
+ }
+ function restoreInvite(id){
+  try{
+   const cached=JSON.parse(sessionStorage.getItem(inviteCacheKey)||'null');
+   if(cached?.id===id){
+    inviteBox.value=cached.url;
+    inviteBox.hidden=false;
+   }
+  }catch{}
+ }
+ async function recoverRoom(){
+  if(room)return true;
+  const service=await connect(false);
+  if(!service)return false;
+  const {data,error}=await service.rpc('castle_room_current');
+  if(error)throw error;
+  if(!data)return false;
+  entered(data);
+  restoreInvite(data);
+  return true;
+ }
  function reset(){
   clearInterval(poll);
   poll=null;
   room=null;
+  try{sessionStorage.removeItem(recoveryKey);}catch{}
   request=null;
   matchActive=false;
   inviteBox.value='';
@@ -83,8 +111,8 @@
   if(info.state==='ready' && window.castleOnlineMatch && !matchActive){
    matchActive=true;
    window.castleOnlineMatch.connect(client,room,info.seat).catch(async()=>{
-    await leaveRoom();
-    status.textContent='Could not connect the match. Create another room and try again.';
+    matchActive=false;
+    status.textContent='Could not connect the match. Leave the room and try again.';
    });
   }
  }
@@ -109,6 +137,7 @@
  }
  function entered(id){
   room=id;
+  try{sessionStorage.setItem(recoveryKey,'1');}catch{}
   create.disabled=true;
   form.querySelector('button').disabled=true;
   leave.hidden=false;
@@ -117,9 +146,13 @@
  async function perform(action){
   if(busy)return;
   busy=true;
+  create.disabled=form.querySelector('button').disabled=true;
   try{await action();}
   catch(error){status.textContent=error.message==='Complete the check first.'?error.message:'Could not complete that room action. Try again.';}
-  finally{busy=false;}
+  finally{
+   busy=false;
+   create.disabled=form.querySelector('button').disabled=Boolean(room);
+  }
   if(room)refresh();
  }
  async function leaveRoom(){
@@ -127,12 +160,21 @@
   window.castleOnlineMatch?.disconnect();
   reset();
   panel.hidden=false;
-  if(current)await rpc('castle_room_leave',{room_id:current}).catch(()=>{});
+  if(current){
+   try{await rpc('castle_room_leave',{room_id:current});}
+   catch(error){
+    entered(current);
+    restoreInvite(current);
+    throw error;
+   }
+   try{sessionStorage.removeItem(inviteCacheKey);}catch{}
+  }
  }
  entry.hidden=false;
  entry.onclick=()=>{
   displayLobby();
   panel.scrollIntoView({block:'start'});
+  void perform(recoverRoom);
  };
  if(config.onlineCaptchaSiteKey){
   const challenge=document.createElement('div');
@@ -145,12 +187,13 @@
   document.head.append(script);
  }
  create.onclick=()=>perform(async()=>{
-  if(room)return;
+  if(await recoverRoom())return;
   status.textContent='Creating a private room…';
   const [result]=await rpc('castle_room_create');
   entered(result.room_id);
   const link=new URL(location.pathname,location.origin);
   link.hash='invite='+result.invite;
+  cacheInvite(result.room_id,link.href);
   inviteBox.value=link.href;
   inviteBox.hidden=false;
   inviteBox.select();
@@ -158,7 +201,7 @@
  form.onsubmit=event=>{
   event.preventDefault();
   perform(async()=>{
-   if(room)return;
+   if(await recoverRoom())return;
    const invite=inviteFrom(inviteInput.value);
    if(!invite){status.textContent='Paste the full invite link or code.';return;}
    status.textContent='Asking to join…';
@@ -187,5 +230,20 @@
   shop.disabled=quit.disabled=false;
  });
  if(start)start.onclick=()=>window.castleOnlineMatch?.start();
- window.castleOnlineLobby={leave:leaveRoom,status:message=>{status.textContent=message;}};
+ window.castleOnlineLobby={
+  async leave(){
+   try{await leaveRoom();return true;}
+   catch{status.textContent='Could not leave the room. Try again.';return false;}
+  },
+  status:message=>{status.textContent=message;}
+ };
+ let wasInRoom=false;
+ try{wasInRoom=sessionStorage.getItem(recoveryKey)==='1';}catch{}
+ if(wasInRoom)displayLobby();
+ if(openedFromInvite || wasInRoom)void perform(async()=>{
+  if(!await recoverRoom() && wasInRoom){
+   reset();
+   status.textContent='This room has closed or expired.';
+  }
+ });
 })();

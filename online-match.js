@@ -62,8 +62,7 @@
   matchBar.hidden=true;
  }
  async function timeout(){
-  await lobby.leave();
-  lobby.status('The connection was lost. Create a new room to play again.');
+  if(await lobby.leave())lobby.status('The connection was lost. Create a new room to play again.');
  }
  function monitorConnection(match,now){
   if(now-match.lastSeen<=1500)return false;
@@ -174,8 +173,7 @@
  }
 
  matchBar.querySelector('button').onclick=async()=>{
-  await lobby.leave();
-  lobby.status('You left the room.');
+  if(await lobby.leave())lobby.status('You left the room.');
  };
  window.castleOnlineMatch={connect,start,disconnect,playing:()=>Boolean(current?.settings)};
 })();

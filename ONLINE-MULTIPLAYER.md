@@ -1,6 +1,6 @@
 # Private online play
 
-Online play uses the existing GitHub Pages site and the Supabase Free project. The game can host up to two private rooms at once. Each room lasts up to ten minutes and admits a host and one approved guest. The invite goes in the URL fragment and the game removes it after reading it. Supabase stores only a hash of the invite.
+Online play uses the existing GitHub Pages site and the Supabase Free project. The game can host up to two private rooms at once. Each room lasts up to ten minutes and admits a host and one approved guest. The invite goes in the URL fragment and the game removes it after reading it. Supabase stores only a hash of the invite. Reloading restores the waiting room from the signed-in player's membership. The host's original tab keeps its invite link.
 
 ## Set up a hosted test
 
