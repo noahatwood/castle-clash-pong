@@ -12,11 +12,18 @@ const {chromium}=require('playwright');
   const pendingId='a35b08d0-fd55-4cc6-b6f7-e5cc01d5a40e';
   const channels=new Map();
   const mockModule=`
-   export function createClient(){
+   window.supabase={createClient(){
     const handlers=new Map();
     window.mockReceive=(topic,event,payload)=>handlers.get(topic)?.get(event)?.({payload});
     return {
-     auth:{getSession:async()=>({data:{session:{}}})},
+     auth:{
+      getSession:async()=>({data:{session:sessionStorage.getItem('testSession')?{}:null}}),
+      async signInAnonymously(...args){
+       if(args.length)throw Error('Sign-in must use the Supabase session alone');
+       sessionStorage.setItem('testSession','1');
+       return {error:null};
+      }
+     },
      rpc:async(method,args)=>({data:await testRpc(method,args)}),
      channel(topic,opts){
       if(!opts.config.private)throw Error('Expected private channel');
@@ -30,7 +37,7 @@ const {chromium}=require('playwright');
      },
      async removeChannel(channel){handlers.delete(channel.topic);}
     };
-   }
+   }};
   `;
   async function open(role){
    const page=await browser.newPage({hasTouch:true,isMobile:true,viewport:{width:390,height:700}});
@@ -66,8 +73,8 @@ const {chromium}=require('playwright');
    },role);
    await page.route('**/*',async route=>{
     const url=new URL(route.request().url());
-    if(url.hostname==='cdn.jsdelivr.net')return route.fulfill({body:mockModule,contentType:'application/javascript',headers:{'Access-Control-Allow-Origin':'*'}});
-    if(url.hostname!=='game.test')return route.abort();
+    assert.equal(url.hostname,'game.test');
+    if(url.pathname==='/vendor/supabase/supabase.js')return route.fulfill({body:mockModule,contentType:'application/javascript'});
     if(url.pathname==='/supabase-config.js')return route.fulfill({contentType:'application/javascript',body:"window.castleSupabase={onlineEnabled:true,projectUrl:'https://db.test',publishableKey:'sample'}"});
     const file=path.join(process.cwd(),url.pathname==='/'?'index.html':url.pathname);
     if(!fs.existsSync(file))return route.abort();
