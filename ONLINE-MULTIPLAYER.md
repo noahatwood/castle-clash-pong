@@ -39,24 +39,23 @@ The main-site option below takes fewer steps and is easy to roll back. While it 
 
    A fresh database should receive the leaderboard, waiting-room, room-recovery, and private match channel migrations. [Supabase CLI reference](https://supabase.com/docs/reference/cli/supabase-db-push)
 
-### 3. Configure anonymous sign-ins and private channels
+### 3. Configure Supabase Auth and private channels
 
-These settings apply to whichever Supabase project serves the test. For Option A, make them in the preview project.
+These settings apply to whichever Supabase project serves the test. For Option A, make them in the preview project. GitHub Pages serves the Supabase browser library alongside the game.
 
-1. In Cloudflare’s **Turnstile** dashboard, add a **Managed** widget. For its allowed hostname, use the hostname of the test website, such as `YOUR-GITHUB-USER.github.io`. Enter the hostname without `https://` or the repository path. Copy the site key and keep the secret private. [Turnstile setup](https://developers.cloudflare.com/turnstile/get-started/)
-2. In Supabase **Authentication**, find the sign-in providers settings and enable **Anonymous Sign-Ins**. In the Auth attack protection settings, turn on **CAPTCHA protection**, select **Cloudflare Turnstile**, and paste the Turnstile **secret key** there. [Anonymous sign-ins](https://supabase.com/docs/guides/auth/auth-anonymous) · [CAPTCHA setup](https://supabase.com/docs/guides/auth/auth-captcha)
+1. In Supabase **Authentication → Sign In / Providers**, enable **Allow anonymous sign-ins**. Players get a Supabase session without an email address or a separate account. [Anonymous sign-ins](https://supabase.com/docs/guides/auth/auth-anonymous)
+2. Use Supabase’s built-in anonymous sign-in limit. Its default is 30 new anonymous sign-ins per IP per hour. In **Authentication → Attack Protection**, leave **CAPTCHA protection** off for this setup. This mode uses the rate limit, two-room cap, room expiration, private invites, and host approval. Keep the initial test to friends. [Supabase Auth rate limits](https://supabase.com/docs/guides/auth/rate-limits)
 3. In the project’s **Realtime Settings**, turn off **Allow public access**. The game uses private topics. The existing leaderboard uses HTTP. [Realtime authorization](https://supabase.com/docs/guides/realtime/authorization)
 
 ### 4. Enable online play on the preview
 
-Replace the contents of `supabase-config.js` in the preview checkout with the following, filling in the three **public** values for that preview. The Turnstile secret, database password, and any Supabase secret or service-role key stay out of Git and the browser.
+Replace the contents of `supabase-config.js` in the preview checkout with the following, filling in the two **public** values for that preview. The database password and any Supabase secret or service-role key stay out of Git and the browser.
 
 ```js
 window.castleSupabase = Object.freeze({
   projectUrl: 'https://YOUR-PREVIEW-PROJECT-REF.supabase.co',
   publishableKey: 'YOUR-PREVIEW-PUBLISHABLE-KEY',
-  onlineEnabled: true,
-  onlineCaptchaSiteKey: 'YOUR-PUBLIC-TURNSTILE-SITE-KEY'
+  onlineEnabled: true
 });
 ```
 
@@ -68,13 +67,13 @@ git commit -m "Enable online play on the preview site"
 git push preview main
 ```
 
-Wait for the Pages deployment, then open the preview URL in a fresh browser tab. **Play Online** should appear. Create a room to confirm the Turnstile check and anonymous sign-in work.
+Wait for the Pages deployment, then open the preview URL in a fresh browser tab. **Play Online** should appear. Create a room to confirm anonymous sign-in works.
 
 ## Option B. Test on the main site and roll back with one change
 
 1. Use the existing Supabase project. The multiplayer migrations are already in `main`. Confirm your Supabase GitHub deployment applied the waiting-room, recovery, and private match channel migrations before switching on the menu.
-2. Follow the Auth, Turnstile, and Realtime steps in **Option A, step 3** on that project. Use the production site hostname for the Turnstile widget, currently `noahatwood.github.io`.
-3. In a small PR against `main`, keep the existing production Project URL and publishable key in `supabase-config.js`. Add only `onlineEnabled: true` and `onlineCaptchaSiteKey: 'YOUR-PUBLIC-TURNSTILE-SITE-KEY'`. Merge and wait for GitHub Pages to publish it.
+2. Follow the Auth and Realtime steps in **Option A, step 3** on that project.
+3. In a small PR against `main`, keep the existing production Project URL and publishable key in `supabase-config.js`. Set `onlineEnabled: true`. Merge and wait for GitHub Pages to publish it.
 4. To roll back, revert that config PR or set `onlineEnabled: false` in a new commit. Wait for Pages to publish and reload both devices. **Play Online** should disappear. The database migrations can stay installed. Ask testers in open matches to leave and reload, since already loaded tabs can keep running the previous code until they reload or their room expires.
 
 ## Run the two-device test

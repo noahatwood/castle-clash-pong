@@ -25,6 +25,7 @@
   shop.disabled=quit.disabled=true;
  }
  let client,room,request,poll,busy=false,refreshing=false,matchActive=false;
+ let sdkLoad;
 
  const inviteFrom=value=>{
   const text=value.trim().split('#invite=').at(-1);
@@ -36,19 +37,32 @@
   history.replaceState(history.state,'',location.pathname+location.search);
   displayLobby();
  }
+ function loadSdk(){
+  if(window.supabase?.createClient)return Promise.resolve(window.supabase);
+  if(!sdkLoad){
+   sdkLoad=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='./vendor/supabase/supabase.js';
+    script.onload=()=>{
+     if(window.supabase?.createClient)resolve(window.supabase);
+     else reject(Error('The online game library did not load.'));
+    };
+    script.onerror=()=>{script.remove();reject(Error('The online game library did not load.'));};
+    document.head.append(script);
+   }).catch(error=>{sdkLoad=null;throw error;});
+  }
+  return sdkLoad;
+ }
  async function connect(allowSignIn=true){
   if(!client){
-   const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
+   const {createClient}=await loadSdk();
    client=createClient(config.projectUrl,config.publishableKey,{auth:{detectSessionInUrl:false,storageKey:'castle-online-auth'}});
   }
   const session=await client.auth.getSession();
   if(session.error)throw session.error;
   if(!session.data.session){
    if(!allowSignIn)return null;
-   const captchaToken=panel.querySelector('[name="cf-turnstile-response"]')?.value;
-   if(config.onlineCaptchaSiteKey && !captchaToken)throw Error('Complete the check first.');
-   const {error}=await client.auth.signInAnonymously({options:{captchaToken}});
-   if(captchaToken)window.turnstile?.reset();
+   const {error}=await client.auth.signInAnonymously();
    if(error)throw error;
   }
   return client;
@@ -148,7 +162,13 @@
   busy=true;
   create.disabled=form.querySelector('button').disabled=true;
   try{await action();}
-  catch(error){status.textContent=error.message==='Complete the check first.'?error.message:'Could not complete that room action. Try again.';}
+  catch(error){
+   if(error.code==='anonymous_provider_disabled'){
+    status.textContent='Online sign-in is off. Ask the game owner to enable anonymous sign-ins in Supabase.';
+   }else if(error.status===429){
+    status.textContent='Too many sign-in attempts. Wait a bit and try again.';
+   }else status.textContent='Could not complete that room action. Try again.';
+  }
   finally{
    busy=false;
    create.disabled=form.querySelector('button').disabled=Boolean(room);
@@ -176,16 +196,7 @@
   panel.scrollIntoView({block:'start'});
   void perform(recoverRoom);
  };
- if(config.onlineCaptchaSiteKey){
-  const challenge=document.createElement('div');
-  challenge.className='cf-turnstile';
-  challenge.dataset.sitekey=config.onlineCaptchaSiteKey;
-  form.before(challenge);
-  const script=document.createElement('script');
-  script.src='https://challenges.cloudflare.com/turnstile/v0/api.js';
-  script.async=true;
-  document.head.append(script);
- }
+
  create.onclick=()=>perform(async()=>{
   if(await recoverRoom())return;
   status.textContent='Creating a private room…';
