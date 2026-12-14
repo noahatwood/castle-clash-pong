@@ -570,15 +570,17 @@ function loop(time){
   // Draw local input immediately. The host still decides collisions and goals.
   const direction=target.moving===false?0:onlineDirection();
   const authoritativeY=target.positions[1];
+  // Ease between host snapshots so a late packet cannot snap the local paddle backward.
+  online.guestReferenceY+=(authoritativeY-online.guestReferenceY)*(1-Math.exp(-elapsed/70));
   if(direction){
-   const step=6*elapsed/stepMs*matchSpeed;
-   // Limit the lead to about 200 ms of movement on a slow connection.
-   const lead=72*matchSpeed;
-   const predicted=guestPaddle.y+direction*step;
-   guestPaddle.y=Math.max(0,Math.min(H-guestPaddle.h,
-    Math.max(authoritativeY-lead,Math.min(authoritativeY+lead,predicted))));
+   const lead=direction*(guestPaddle.y-online.guestReferenceY);
+   const leadAllowance=36*matchSpeed;
+   const pace=Math.max(0,Math.min(1,2-lead/leadAllowance));
+   const step=6*elapsed/stepMs*matchSpeed*pace;
+   guestPaddle.y=Math.max(0,Math.min(H-guestPaddle.h,guestPaddle.y+direction*step));
   }else{
-   guestPaddle.y+=(authoritativeY-guestPaddle.y)*Math.min(1,elapsed/110);
+   const error=online.guestReferenceY-guestPaddle.y;
+   if(Math.abs(error)>0.5)guestPaddle.y+=error*(1-Math.exp(-elapsed/110));
   }
   ball.x+=(target.x-ball.x)*blend;
   ball.y+=(target.y-ball.y)*blend;
@@ -886,6 +888,7 @@ window.castleOnlineGame={
    ball.x=state.x;
    ball.y=state.y;
   }
+  if(!online.target)online.guestReferenceY=state.positions[1];
   online.target=state;
   scores=state.scores;
   scores.forEach((score,i)=>{$('s'+i).textContent=names[i].toUpperCase()+' '+score;});
