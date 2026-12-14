@@ -11,7 +11,7 @@ const {chromium}=require('playwright');
   const invite='87f2f00e-273c-433a-8727-826ba85a3478';
   const pendingId='a35b08d0-fd55-4cc6-b6f7-e5cc01d5a40e';
   const channels=new Map();
-  let releaseGuestInput;
+  let releaseGuestInput, holdHostUpdates=false;
   const guestInputGate=new Promise(resolve=>{releaseGuestInput=resolve;});
   const mockModule=`
    window.supabase={createClient(){
@@ -65,6 +65,7 @@ const {chromium}=require('playwright');
     assert.equal(topic,'castle-match:'+room+':'+role);
     if(role==='guest' && payload.direction!==0)await guestInputGate;
     channels.set(role,payload);
+    if(role==='host' && holdHostUpdates)return;
     const other=role==='host'?guest:host;
     await other?.evaluate(({topic,event,payload})=>window.mockReceive?.(topic,event,payload),{topic,event,payload});
    });
@@ -145,6 +146,22 @@ const {chromium}=require('playwright');
   await guest.keyboard.down('s');
   await guest.waitForFunction(value=>testGame.paddles[1].y>value,guestY);
   assert.equal(await host.evaluate(()=>testGame.paddles[1].y),initial);
+  holdHostUpdates=true;
+  const lateSnapshot=await guest.evaluate(async()=>{
+   const before=testGame.paddles[1].y;
+   const snapshot=castleOnlineGame.state();
+   snapshot.positions[1]=Math.max(0,before-105);
+   castleOnlineGame.apply(snapshot);
+   const frames=[];
+   for(let i=0;i<6;i++){
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    frames.push(testGame.paddles[1].y);
+   }
+   return [before,...frames];
+  });
+  assert(lateSnapshot.every((position,i)=>i===0 || position>=lateSnapshot[i-1]),
+   'A late snapshot should never yank the guest paddle against held input');
+  holdHostUpdates=false;
   releaseGuestInput();
   await host.waitForFunction(value=>testGame.paddles[1].y>value,initial);
   await guest.keyboard.up('s');
