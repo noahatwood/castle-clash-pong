@@ -5,6 +5,11 @@
  if(!entry || !config?.onlineEnabled)return;
  const panel=document.getElementById('onlineLobby');
  const status=panel.querySelector('[role=status]');
+ const retry=document.createElement('button');
+ retry.type='button';
+ retry.textContent='Retry match connection';
+ retry.hidden=true;
+ status.after(retry);
  const form=panel.querySelector('form');
  const inviteInput=form.elements.invite;
  const create=panel.querySelector('[data-create]');
@@ -24,7 +29,7 @@
   menu.style.display='none';
   shop.disabled=quit.disabled=true;
  }
- let client,room,request,poll,busy=false,refreshing=false,matchActive=false;
+ let client,room,request,poll,busy=false,refreshing=false,matchConnection='idle';
  let sdkLoad;
 
  const inviteFrom=value=>{
@@ -102,7 +107,8 @@
   room=null;
   try{sessionStorage.removeItem(recoveryKey);}catch{}
   request=null;
-  matchActive=false;
+  matchConnection='idle';
+  retry.hidden=true;
   inviteBox.value='';
   inviteBox.hidden=true;
   approve.hidden=decline.hidden=leave.hidden=true;
@@ -111,23 +117,52 @@
   create.disabled=false;
   form.querySelector('button').disabled=false;
  }
+ async function connectMatch(info){
+  const current=room;
+  matchConnection='connecting';
+  updateActions(info);
+  try{
+   await window.castleOnlineMatch.connect(client,room,info.seat);
+   if(room!==current || matchConnection!=='connecting')return;
+   matchConnection='connected';
+  }catch(error){
+   if(room!==current || matchConnection!=='connecting')return;
+   console.warn('Match connection failed',error?.message||String(error));
+   matchConnection='failed';
+  }
+  updateActions(info);
+ }
  function updateActions(info){
   const host=info.seat==='host';
+  const ready=info.state==='ready';
   request=info.pending_request;
   approve.hidden=decline.hidden=!request;
+  if(!ready && matchConnection!=='idle'){
+   window.castleOnlineMatch?.disconnect();
+   matchConnection='idle';
+  }
+  retry.hidden=!ready || matchConnection!=='failed';
+  retry.onclick=()=>void connectMatch(info);
   if(options)options.hidden=!host || !window.castleOnlineMatch;
-  if(start)start.hidden=!host || info.state!=='ready' || !window.castleOnlineMatch;
-  status.textContent={
-   waiting:'Waiting for a friend to ask to join.',
-   awaiting_approval:host?'A friend wants to join. Approve when they tell you they’re ready.':'Waiting for your friend to approve you.',
-   ready:host?'Your friend is ready.':'You’re in! Waiting for the host to start.'
-  }[info.state];
-  if(info.state==='ready' && window.castleOnlineMatch && !matchActive){
-   matchActive=true;
-   window.castleOnlineMatch.connect(client,room,info.seat).catch(async()=>{
-    matchActive=false;
-    status.textContent='Could not connect the match. Leave the room and try again.';
-   });
+  const peerReady=window.castleOnlineMatch?.hasPeer();
+  if(start)start.hidden=!host || !ready || matchConnection!=='connected' || !peerReady;
+  if(!ready){
+   status.textContent=info.state==='waiting'?'Waiting for a friend to ask to join.':
+    host?'A friend wants to join. Approve when they tell you they’re ready.':'Waiting for your friend to approve you.';
+   return;
+  }
+  if(!window.castleOnlineMatch){
+   status.textContent=host?'Your friend is ready.':'You’re in! Waiting for the host to start.';
+   return;
+  }
+  if(matchConnection==='failed'){
+   status.textContent='Could not connect the match. Retry or leave the room.';
+  }else if(matchConnection==='connected'){
+   status.textContent=host?(peerReady?'Your friend is ready.':'Connected. Waiting for your friend’s game…'):
+    'You’re in! Waiting for the host to start.';
+  }else{
+   status.textContent='Connecting to the private match…';
+   if(matchConnection==='idle')void connectMatch(info);
   }
  }
  async function refresh(){
@@ -165,6 +200,8 @@
   catch(error){
    if(error.code==='anonymous_provider_disabled'){
     status.textContent='Online sign-in is off. Ask the game owner to enable anonymous sign-ins in Supabase.';
+   }else if(error.message==='The waiting rooms are full'){
+    status.textContent='Both waiting rooms are in use. Try again after one closes.';
    }else if(error.status===429){
     status.textContent='Too many sign-in attempts. Wait a bit and try again.';
    }else status.textContent='Could not complete that room action. Try again.';

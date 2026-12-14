@@ -33,11 +33,11 @@
  function ready(channel){
   return new Promise((resolve,reject)=>{
    const timeout=setTimeout(()=>reject(Error('Channel timed out')),10000);
-   channel.subscribe(status=>{
+   channel.subscribe((status,error)=>{
     if(status==='SUBSCRIBED'){clearTimeout(timeout);resolve();}
     if(status==='CHANNEL_ERROR' || status==='TIMED_OUT' || status==='CLOSED'){
      clearTimeout(timeout);
-     reject(Error('Channel unavailable'));
+     reject(error || Error('Channel unavailable'));
     }
    });
   });
@@ -57,7 +57,7 @@
   if(!match)return;
   current=null;
   clearInterval(match.timer);
-  for(const channel of [match.host,match.guest])void match.client.removeChannel(channel);
+  for(const channel of [match.host,match.guest])if(channel)void match.client.removeChannel(channel);
   if(match.settings)game.end();
   matchBar.hidden=true;
  }
@@ -87,13 +87,25 @@
 
  async function connect(client,room,role){
   disconnect();
-  const root='castle-match:'+room+':';
-  const host=client.channel(root+'host',{config:{private:true}});
-  const guest=client.channel(root+'guest',{config:{private:true}});
   const cosmetics=game.options();
-  const match={client,room,seat:role==='host'?0:1,host,guest,
+  const match={client,room,seat:role==='host'?0:1,
    skin:cosmetics.skin,otherSkin:-1,lastSeen:0,received:-1,sent:0,settings:null,finished:false};
   current=match;
+  try{
+   // Authenticate Realtime before the first private channel join.
+   const {data,error}=await client.auth.getSession();
+   if(error)throw error;
+   if(!data.session?.access_token)throw Error('Missing player session');
+   await client.realtime.setAuth(data.session.access_token);
+  }catch(error){
+   if(current!==match)return;
+   disconnect();
+   throw error;
+  }
+  if(current!==match)return;
+  const root='castle-match:'+room+':';
+  const host=match.host=client.channel(root+'host',{config:{private:true}});
+  const guest=match.guest=client.channel(root+'guest',{config:{private:true}});
 
   if(match.seat===0){
    setOptions(map,cosmetics.maps,cosmetics.map);
@@ -175,5 +187,9 @@
  matchBar.querySelector('button').onclick=async()=>{
   if(await lobby.leave())lobby.status('You left the room.');
  };
- window.castleOnlineMatch={connect,start,disconnect,playing:()=>Boolean(current?.settings)};
+ window.castleOnlineMatch={
+  connect,start,disconnect,
+  playing:()=>Boolean(current?.settings),
+  hasPeer:()=>Boolean(current?.connected && current.lastSeen && performance.now()-current.lastSeen<=1500)
+ };
 })();

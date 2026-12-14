@@ -14,16 +14,19 @@ const {chromium}=require('playwright');
   const mockModule=`
    window.supabase={createClient(){
     const handlers=new Map();
+    let realtimeToken;
+    let failOnce=location.pathname.endsWith('/host');
     window.mockReceive=(topic,event,payload)=>handlers.get(topic)?.get(event)?.({payload});
     return {
      auth:{
-      getSession:async()=>({data:{session:sessionStorage.getItem('testSession')?{}:null}}),
+      getSession:async()=>({data:{session:sessionStorage.getItem('testSession')?{access_token:'test-player-token'}:null}}),
       async signInAnonymously(...args){
        if(args.length)throw Error('Sign-in must use the Supabase session alone');
        sessionStorage.setItem('testSession','1');
        return {error:null};
       }
      },
+     realtime:{async setAuth(token){realtimeToken=token;}},
      rpc:async(method,args)=>({data:await testRpc(method,args)}),
      channel(topic,opts){
       if(!opts.config.private)throw Error('Expected private channel');
@@ -31,7 +34,13 @@ const {chromium}=require('playwright');
       return {
        topic,
        on(type,{event},listener){handlers.get(topic).set(event,listener);},
-       subscribe(callback){callback('SUBSCRIBED');},
+       subscribe(callback){
+        if(realtimeToken!=='test-player-token')throw Error('Realtime joined before setting the player token');
+        if(failOnce){
+         failOnce=false;
+         callback('CHANNEL_ERROR',Error('Test channel failure'));
+        }else callback('SUBSCRIBED');
+       },
        async send({event,payload}){await testBroadcast(topic,event,payload);}
       };
      },
@@ -76,9 +85,9 @@ const {chromium}=require('playwright');
     assert.equal(url.hostname,'game.test');
     if(url.pathname==='/vendor/supabase/supabase.js')return route.fulfill({body:mockModule,contentType:'application/javascript'});
     if(url.pathname==='/supabase-config.js')return route.fulfill({contentType:'application/javascript',body:"window.castleSupabase={onlineEnabled:true,projectUrl:'https://db.test',publishableKey:'sample'}"});
-    const file=path.join(process.cwd(),url.pathname==='/'?'index.html':url.pathname);
+    const file=path.join(process.cwd(),(url.pathname==='/' || url.pathname==='/host')?'index.html':url.pathname);
     if(!fs.existsSync(file))return route.abort();
-    if(url.pathname==='/'){
+    if(url.pathname==='/' || url.pathname==='/host'){
      const html=fs.readFileSync(file,'utf8').replace('renderShop();loop();',`
       window.testGame={paddles,goal(i){scores[i]=6;award(i);}};
       renderShop();loop();
@@ -87,7 +96,7 @@ const {chromium}=require('playwright');
     }
     return route.fulfill({path:file});
    });
-   await page.goto(role==='host'?'https://game.test/':'https://game.test/#invite='+invite);
+   await page.goto(role==='host'?'https://game.test/host':'https://game.test/#invite='+invite);
    await page.locator('#skipIntro').click();
    await page.locator('#introMovie').waitFor({state:'hidden'});
    return page;
@@ -113,6 +122,12 @@ const {chromium}=require('playwright');
   await guest.locator('#introMovie').waitFor({state:'hidden'});
   await guest.getByText('Waiting for your friend to approve you.').waitFor();
   await host.getByRole('button',{name:'Approve friend'}).click();
+  const retry=host.getByRole('button',{name:'Retry match connection'});
+  await retry.waitFor();
+  await host.waitForTimeout(3200);
+  assert.equal(await retry.isVisible(),true);
+  assert.equal(await host.getByRole('button',{name:'Start match'}).isVisible(),false);
+  await retry.click();
   await host.getByRole('button',{name:'Start match'}).waitFor();
   await host.waitForFunction(()=>document.querySelector('[data-match-ball]').options.length===2);
   await host.locator('[data-match-map]').selectOption('forest');
