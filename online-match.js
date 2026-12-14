@@ -89,7 +89,8 @@
   disconnect();
   const cosmetics=game.options();
   const match={client,room,seat:role==='host'?0:1,
-   skin:cosmetics.skin,otherSkin:-1,lastSeen:0,received:-1,sent:0,settings:null,finished:false};
+   skin:cosmetics.skin,otherSkin:-1,lastSeen:0,received:-1,sent:0,settings:null,finished:false,
+   lastInputAt:-Infinity,lastDirection:null};
   current=match;
   try{
    // Authenticate Realtime before the first private channel join.
@@ -158,7 +159,14 @@
    const now=performance.now();
    if(match.seat===1){
     if(match.settings && !match.finished)monitorConnection(match,now);
-    send(guest,'input',{sequence:match.sent++,direction:game.direction(),skin:match.skin,finished:match.acceptedWinner});
+    const direction=game.direction();
+    const elapsed=now-match.lastInputAt;
+    // Send changes early, with a regular heartbeat and a 10 Hz ceiling.
+    if(elapsed>=200 || (elapsed>=100 && direction!==match.lastDirection)){
+     match.lastInputAt=now;
+     match.lastDirection=direction;
+     send(guest,'input',{sequence:match.sent++,direction,skin:match.skin,finished:match.acceptedWinner});
+    }
    }else if(match.settings){
     const state=game.state();
     if(!match.finished && monitorConnection(match,now))return;
@@ -169,7 +177,7 @@
     send(host,'state',{sequence:match.sent++,settings:match.settings,state});
     if(!match.finished)message.textContent=winner(state)<0?'First to 7 wins.':'Confirming the result…';
    }
-  },match.seat===0?100:200);
+  },match.seat===0?100:25);
  }
 
  function start(){
