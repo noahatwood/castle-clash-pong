@@ -11,6 +11,8 @@ const {chromium}=require('playwright');
   const invite='87f2f00e-273c-433a-8727-826ba85a3478';
   const pendingId='a35b08d0-fd55-4cc6-b6f7-e5cc01d5a40e';
   const channels=new Map();
+  let releaseGuestInput;
+  const guestInputGate=new Promise(resolve=>{releaseGuestInput=resolve;});
   const mockModule=`
    window.supabase={createClient(){
     const handlers=new Map();
@@ -61,6 +63,7 @@ const {chromium}=require('playwright');
    });
    await page.exposeFunction('testBroadcast',async(topic,event,payload)=>{
     assert.equal(topic,'castle-match:'+room+':'+role);
+    if(role==='guest' && payload.direction!==0)await guestInputGate;
     channels.set(role,payload);
     const other=role==='host'?guest:host;
     await other?.evaluate(({topic,event,payload})=>window.mockReceive?.(topic,event,payload),{topic,event,payload});
@@ -138,7 +141,11 @@ const {chromium}=require('playwright');
   assert.deepEqual(channels.get('host').settings,{map:'forest',ball:'gem',speed:1,skins:[1,4]});
   await guest.waitForFunction(()=>window.drawnSkins[1]===false && window.drawnSkins[4]===true);
   const initial=await host.evaluate(()=>testGame.paddles[1].y);
+  const guestY=await guest.evaluate(()=>testGame.paddles[1].y);
   await guest.keyboard.down('s');
+  await guest.waitForFunction(value=>testGame.paddles[1].y>value,guestY);
+  assert.equal(await host.evaluate(()=>testGame.paddles[1].y),initial);
+  releaseGuestInput();
   await host.waitForFunction(value=>testGame.paddles[1].y>value,initial);
   await guest.keyboard.up('s');
   await guest.getByRole('button',{name:'Move Red Knight up'}).waitFor();
